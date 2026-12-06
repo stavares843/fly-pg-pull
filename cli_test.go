@@ -119,10 +119,27 @@ func TestParseErrors(t *testing.T) {
 		"mpg with direct":        {"pull", "a", "b", "--mpg", "--direct"},
 		"local-port with direct": {"pull", "a", "b", "--direct", "--local-port", "5000"},
 		"push local db url":      {"push", "postgresql://h/b", "a"},
+		"url and url-file":       {"pull", "a", "b", "--url", "postgres://h/db", "--url-file", "u.txt"},
 	}
 	for name, args := range cases {
 		if _, err := parseArgs(args, noEnv); err == nil {
 			t.Errorf("%s: expected an error for %q", name, strings.Join(args, " "))
 		}
+	}
+}
+
+func TestPushURLFromEnvironment(t *testing.T) {
+	env := envWith(map[string]string{"FLY_PG_PUSH_URL": "postgres://u:p@h/push", "DATABASE_URL": "postgres://u:p@h/dev"})
+	o, err := parseArgs([]string{"push", "b", "a"}, env)
+	if err != nil || o.url != "postgres://u:p@h/push" || o.urlSource != "FLY_PG_PUSH_URL" {
+		t.Fatalf("push should read FLY_PG_PUSH_URL: %+v %v", o, err)
+	}
+	o, err = parseArgs([]string{"pull", "a", "b"}, env)
+	if err != nil || o.url != "postgres://u:p@h/dev" {
+		t.Fatalf("pull should read DATABASE_URL, not FLY_PG_PUSH_URL: %+v %v", o, err)
+	}
+	o, err = parseArgs([]string{"push", "b", "a", "--url-file", "u.txt"}, env)
+	if err != nil || o.url != "" || o.urlFile != "u.txt" {
+		t.Fatalf("--url-file should win over the environment: %+v %v", o, err)
 	}
 }

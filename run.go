@@ -75,11 +75,17 @@ func (r *runner) findTools() error {
 }
 
 func (r *runner) remote() (remote, error) {
+	if r.opts.urlFile != "" {
+		if err := r.readURLFile(); err != nil {
+			return remote{}, err
+		}
+	}
 	if r.opts.url == "" {
 		if r.opts.cmd == "push" {
-			return remote{}, errors.New("push needs --url: it never reads DATABASE_URL, which usually names some other database")
+			return remote{}, errors.New("push needs the remote URL: set FLY_PG_PUSH_URL or pass --url-file. " +
+				"It never reads DATABASE_URL, which usually names some other database")
 		}
-		return remote{}, errors.New("no remote connection URL: pass --url or set DATABASE_URL.\n" +
+		return remote{}, errors.New("no remote connection URL: set DATABASE_URL or pass --url-file.\n" +
 			"  Fly Postgres: postgres://postgres:<password>@localhost/<db>.\n" +
 			"  Managed Postgres: the connection string from the cluster's page in the Fly.io dashboard.\n" +
 			"  Only the user, password, database and options are used: the tunnel replaces host and port.")
@@ -91,6 +97,31 @@ func (r *runner) remote() (remote, error) {
 	r.red.add(rem.password)
 	r.logf("credentials from %s: %s", r.opts.urlSource, rem.display())
 	return rem, nil
+}
+
+func (r *runner) readURLFile() error {
+	path := r.opts.urlFile
+	var data []byte
+	var err error
+	if path == "-" {
+		if r.interactive {
+			return errors.New("--url-file - reads the URL from a pipe, not from a terminal: pipe it in, or name a file")
+		}
+		data, err = io.ReadAll(io.LimitReader(r.stdin, 64<<10))
+		r.opts.urlSource = "stdin"
+	} else {
+		data, err = os.ReadFile(path)
+		r.opts.urlSource = path
+	}
+	if err != nil {
+		return fmt.Errorf("reading --url-file: %w", err)
+	}
+	u := strings.TrimSpace(string(data))
+	if u == "" || strings.ContainsAny(u, "\r\n") {
+		return fmt.Errorf("--url-file %s must hold one URL on one line", path)
+	}
+	r.opts.url = u
+	return nil
 }
 
 func (r *runner) connect(ctx context.Context, rem remote) (string, func(), error) {

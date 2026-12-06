@@ -8,8 +8,8 @@ streams `pg_dump --format=custom --no-owner --no-acl` into `pg_restore`, and
 closes the tunnel when it is done, fails or is interrupted.
 
 ```
-$ fly-pg-pull pull my-db myapp_dev --url "$PROD_DB_URL" --exclude-table-data events
-==> credentials from --url: postgres://postgres:****@my-db.flycast:5432/myapp
+$ fly-pg-pull pull my-db myapp_dev --url-file ~/.config/fly-pg-pull/my-db.url --exclude-table-data events
+==> credentials from /home/me/.config/fly-pg-pull/my-db.url: postgres://postgres:****@my-db.flycast:5432/myapp
 ==> opening a tunnel: /usr/local/bin/fly proxy 54012:5432 --app my-db --quiet --watch-stdin
 ==> remote server: PostgreSQL 16
 ==> copying postgres://postgres:****@my-db.flycast:5432/myapp into local database "myapp_dev"
@@ -63,18 +63,21 @@ on the machine first; `npx` is easy where Node already is, and nowhere else.
 ```sh
 fly-pg-pull pull <fly-app> <local-db> [flags]
 fly-pg-pull pull <fly-app> --to-file <path> [flags]
-fly-pg-pull push <local-db> <fly-app> --url <url> [flags]
+fly-pg-pull push <local-db> <fly-app> [flags]
 ```
 
 The argument order follows Heroku's: `pg:pull <source> <local>` and
 `pg:push <local> <target>`.
 
 ```sh
-# Fly Postgres app "my-db" into a new local database
-fly-pg-pull pull my-db myapp_dev --url 'postgres://postgres:PASSWORD@localhost/myapp'
+# Fly Postgres app "my-db" into a new local database; the file holds postgres://postgres:PASSWORD@localhost/myapp
+fly-pg-pull pull my-db myapp_dev --url-file ~/.config/fly-pg-pull/my-db.url
 
-# DATABASE_URL is read when --url is absent (pull only)
-DATABASE_URL='postgres://postgres:PASSWORD@localhost/myapp' fly-pg-pull pull my-db myapp_dev
+# With no --url-file, pull reads DATABASE_URL from the environment
+fly-pg-pull pull my-db myapp_dev
+
+# The URL piped in from a password manager
+pass show fly/my-db-url | fly-pg-pull pull my-db myapp_dev --url-file -
 
 # Skip the rows of big tables but keep their schema; repeat, or separate with ';' as Heroku does
 fly-pg-pull pull my-db myapp_dev --exclude-table-data 'events;audit_log' --exclude-table-data public.sessions
@@ -83,7 +86,7 @@ fly-pg-pull pull my-db myapp_dev --exclude-table-data 'events;audit_log' --exclu
 fly-pg-pull pull my-db myapp_dev --force
 
 # Managed Postgres: the first argument is the cluster ID
-fly-pg-pull pull --mpg 1a2b3c4d5e6f myapp_dev --url 'postgres://fly-user:PASSWORD@CLUSTER-HOST.flympg.net/fly-db'
+fly-pg-pull pull --mpg 1a2b3c4d5e6f myapp_dev --url-file ~/.config/fly-pg-pull/mpg.url
 
 # A file instead of a database (custom format, for pg_restore)
 fly-pg-pull pull my-db --to-file prod.dump
@@ -94,15 +97,19 @@ PGHOST=localhost PGPORT=5433 PGUSER=me fly-pg-pull pull my-db myapp_dev
 # A pg_dump that matches a newer server
 fly-pg-pull pull my-db myapp_dev --pg-bin /opt/homebrew/opt/postgresql@17/bin
 
-# Push a local database into an empty remote one
-fly-pg-pull push myapp_dev my-db --url 'postgres://postgres:PASSWORD@localhost/myapp_staging'
+# Push a local database into an empty remote one; push reads FLY_PG_PUSH_URL, never DATABASE_URL
+fly-pg-pull push myapp_dev my-db
+
+# Or from a file
+fly-pg-pull push myapp_dev my-db --url-file ~/.config/fly-pg-pull/staging.url
 ```
 
 | Flag | |
 | --- | --- |
-| `--url <url>` | Remote `postgres://` URL. `pull` falls back to `$DATABASE_URL`; `push` never does. With a tunnel only the user, password, database name and query options are used: host and port become the tunnel's. |
+| `--url-file <path>` | Read the remote `postgres://` URL from a file, or from stdin with `-` (piped, not typed). Without it, `pull` reads `$DATABASE_URL` and `push` reads `$FLY_PG_PUSH_URL`. With a tunnel only the user, password, database name and query options are used: host and port become the tunnel's. |
+| `--url <url>` | The URL as an argument. Avoid it when the URL holds a password: other users on the machine can read every process's arguments with `ps`. |
 | `--mpg` | The first argument is a Managed Postgres cluster ID; the tunnel is `fly mpg proxy`. |
-| `--direct` | No tunnel: connect to `--url` as given (over WireGuard, or a public address). |
+| `--direct` | No tunnel: connect to the URL as given (over WireGuard, or a public address). |
 | `--to-file <path>` | `pull` only: write the custom-format dump to a file. Refuses an existing file unless `--force`. |
 | `--exclude-table-data <table>` | Passed to `pg_dump`: the table is created, its rows are not copied. Repeatable; `;` separates several. |
 | `--force` | `pull`: replace an existing local database once the new copy has restored in full. `push`: restore into a non-empty remote database with `pg_restore --clean --if-exists`. |
@@ -116,7 +123,8 @@ Exit codes: 0 done, 1 failed or refused, 2 bad arguments, 130 interrupted.
 
 ### Where the credentials come from
 
-Only from `--url` or, for `pull`, `DATABASE_URL`. fly-pg-pull never runs
+Only from `--url-file`, `--url`, or the environment: `DATABASE_URL` for
+`pull`, `FLY_PG_PUSH_URL` for `push`. fly-pg-pull never runs
 `fly ssh`, `fly secrets` or anything else that reads an app's environment.
 
 - **Fly Postgres apps**: user `postgres` and its password (the one set or shown
@@ -134,7 +142,10 @@ Only from `--url` or, for `pull`, `DATABASE_URL`. fly-pg-pull never runs
 
 - **Secrets stay out of argv and output.** The password is taken out of the
   URL and given to `pg_dump`, `pg_restore` and `psql` in `PGPASSWORD`, so it
-  never shows in `ps` or shell history by way of this tool. Everything printed,
+  never shows in their arguments. fly-pg-pull's own arguments are another
+  matter: a URL passed with `--url` is readable by every local user through
+  `ps`, and lands in shell history. Use `--url-file` or the environment
+  variable instead. Everything printed,
   including the tools' own error messages and the tunnel's output, is masked:
   the password itself in plain and URL-encoded forms, and anything shaped like
   `postgres://user:...@`, `password=...` or `PGPASSWORD=...`. URL parse errors
@@ -150,8 +161,9 @@ Only from `--url` or, for `pull`, `DATABASE_URL`. fly-pg-pull never runs
 - **push asks for the app name.** It prints what it is about to overwrite and
   waits for the app name to be typed. Without a terminal it refuses unless
   `--confirm <fly-app>` names the app.
-- **push needs an explicit `--url`.** In a development shell `DATABASE_URL`
-  usually points at some other database.
+- **push needs its own URL**: `--url-file`, `FLY_PG_PUSH_URL` or `--url`, never
+  `DATABASE_URL`, which in a development shell usually points at some other
+  database.
 - **Version checks before anything is written.** `pg_dump` older than the
   source server is refused (pg_dump will not dump a newer server), as is a
   `pg_restore` older than `pg_dump`. A target server older than the source,

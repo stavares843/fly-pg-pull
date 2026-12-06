@@ -13,13 +13,16 @@ const usage = `fly-pg-pull copies a Fly.io Postgres database into a local one, a
 Usage:
   fly-pg-pull pull <fly-app> <local-db> [flags]
   fly-pg-pull pull <fly-app> --to-file <path> [flags]
-  fly-pg-pull push <local-db> <fly-app> --url <url> [flags]
+  fly-pg-pull push <local-db> <fly-app> [flags]
 
 Flags:
-  --url <url>                 remote postgres:// URL; pull falls back to $DATABASE_URL.
-                              Its host and port are replaced by the tunnel's.
+  --url-file <path>           read the remote postgres:// URL from a file; - reads stdin.
+                              Without it, pull reads $DATABASE_URL and push $FLY_PG_PUSH_URL.
+                              The URL's host and port are replaced by the tunnel's.
+  --url <url>                 the URL on the command line, where other local users
+                              can read it with ps: prefer the two above
   --mpg                       <fly-app> is a Managed Postgres cluster ID (fly mpg proxy)
-  --direct                    no tunnel: connect to --url as given (WireGuard, public IP)
+  --direct                    no tunnel: connect to the URL as given (WireGuard, public IP)
   --to-file <path>            pull: write the custom-format dump to a file instead
   --exclude-table-data <t>    dump the table's schema but not its rows; repeat or use ';'
   --force                     pull: replace an existing local database (after the copy
@@ -42,6 +45,7 @@ type options struct {
 	app         string
 	localDB     string
 	url         string
+	urlFile     string
 	urlSource   string
 	mpg         bool
 	direct      bool
@@ -63,7 +67,7 @@ func parseArgs(args []string, getenv func(string) string) (options, error) {
 	var o options
 	var pos []string
 	strFlags := map[string]*string{
-		"--url": &o.url, "--to-file": &o.toFile, "--confirm": &o.confirm,
+		"--url": &o.url, "--url-file": &o.urlFile, "--to-file": &o.toFile, "--confirm": &o.confirm,
 		"--pg-bin": &o.pgBin, "--fly-bin": &o.flyBin,
 	}
 	boolFlags := map[string]*bool{
@@ -158,11 +162,16 @@ func parseArgs(args []string, getenv func(string) string) (options, error) {
 	if o.direct && o.localPort != 0 {
 		return o, errors.New("--local-port has no effect with --direct")
 	}
-	if o.url != "" {
+	// push never reads DATABASE_URL: in a dev shell it usually names some other database.
+	envVar := map[string]string{"pull": "DATABASE_URL", "push": "FLY_PG_PUSH_URL"}[o.cmd]
+	switch {
+	case o.url != "" && o.urlFile != "":
+		return o, errors.New("--url and --url-file cannot be combined")
+	case o.url != "":
 		o.urlSource = "--url"
-	} else if v := getenv("DATABASE_URL"); v != "" && o.cmd == "pull" {
-		// push never reads DATABASE_URL: in a dev shell it usually names some other database.
-		o.url, o.urlSource = v, "DATABASE_URL"
+	case o.urlFile != "":
+	case getenv(envVar) != "":
+		o.url, o.urlSource = getenv(envVar), envVar
 	}
 	return o, nil
 }

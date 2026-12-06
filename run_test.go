@@ -40,6 +40,7 @@ func newFakeEnv(t *testing.T) *fakeEnv {
 	t.Setenv("FAKEPG_LOG", e.log)
 	t.Setenv("FAKE_FLY_TARGET", echoServer(t))
 	t.Setenv("DATABASE_URL", "")
+	t.Setenv("FLY_PG_PUSH_URL", "")
 	t.Setenv("PGHOST", "local.invalid")
 	t.Setenv("PGUSER", "local-user")
 	t.Setenv("PGPASSWORD", "local-pw")
@@ -324,5 +325,53 @@ func TestPushRefusesUnreadableTableCount(t *testing.T) {
 	}
 	if len(e.called("pg_restore")) != 0 {
 		t.Fatal("pg_restore ran although the table count was unreadable")
+	}
+}
+
+func TestPushURLWithoutArgv(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "url.txt")
+	if err := os.WriteFile(file, []byte(fakeRemoteURL+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, env, stdin, source string
+		args                     []string
+	}{
+		{"environment", fakeRemoteURL, "", "credentials from FLY_PG_PUSH_URL", nil},
+		{"file", "", "", "credentials from " + file, []string{"--url-file", file}},
+		{"stdin", "", fakeRemoteURL + "\n", "credentials from stdin", []string{"--url-file", "-"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newFakeEnv(t)
+			e.setLocal("copy", "local rows")
+			t.Setenv("FLY_PG_PUSH_URL", c.env)
+			args := append([]string{"push", "copy", "my-db", "--confirm", "my-db"}, c.args...)
+			code, out := e.run(c.stdin, args...)
+			if code != 0 || !strings.Contains(out, c.source) {
+				t.Fatalf("exit %d:\n%s", code, out)
+			}
+			if got := e.remote(); got != "local rows" {
+				t.Fatalf("remote = %q", got)
+			}
+		})
+	}
+}
+
+func TestPushNeedsURL(t *testing.T) {
+	e := newFakeEnv(t)
+	e.setLocal("copy", "local rows")
+	t.Setenv("DATABASE_URL", fakeRemoteURL)
+	code, out := e.run("", "push", "copy", "my-db", "--confirm", "my-db")
+	if code != 1 || !strings.Contains(out, "FLY_PG_PUSH_URL") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+}
+
+func TestURLFileMustHoldOneLine(t *testing.T) {
+	e := newFakeEnv(t)
+	code, out := e.run(fakeRemoteURL+"\npostgres://other/db\n", "pull", "my-db", "copy", "--url-file", "-")
+	if code != 1 || !strings.Contains(out, "one URL on one line") {
+		t.Fatalf("exit %d:\n%s", code, out)
 	}
 }
