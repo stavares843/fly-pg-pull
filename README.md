@@ -224,12 +224,14 @@ Only from `--url-file`, `--url`, or the environment: `DATABASE_URL` for
 ## Development
 
 ```sh
-go test ./...                     # unit tests, plus tunnel tests against a fake fly
+go test ./...                     # unit tests, plus pull and push against fake fly and Postgres tools
 go build .
 ```
 
 `go test` builds `internal/fakefly`, a stand-in for `fly` that answers
-`proxy` and `mpg proxy` by forwarding the local port to `FAKE_FLY_TARGET`.
+`proxy` and `mpg proxy` by forwarding the local port to `FAKE_FLY_TARGET`,
+and `internal/fakepg`, which plays `pg_dump`, `pg_restore` and `psql` with
+databases kept as files, so pull and push run end to end without a server.
 
 The integration test runs the whole pull and push against two Postgres
 servers. CI starts them as service containers. It is skipped unless
