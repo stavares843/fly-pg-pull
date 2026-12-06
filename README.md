@@ -3,6 +3,8 @@
 Copy a Fly.io Postgres database into a local one with one command, the way
 `heroku pg:pull` does, and push a local one back with guard rails.
 
+![Terminal animation of fly-pg-pull running](https://raw.githubusercontent.com/stavares843/fly-pg-pull/main/docs/fly-pg-pull.gif)
+
 It opens the tunnel with `fly proxy` (or `fly mpg proxy` for Managed Postgres),
 streams `pg_dump --format=custom --no-owner --no-acl` into `pg_restore`, and
 closes the tunnel when it is done, fails or is interrupted.
