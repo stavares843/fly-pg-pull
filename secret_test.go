@@ -116,3 +116,12 @@ func TestRedactWriterAcrossWrites(t *testing.T) {
 		t.Fatalf("got %q, want %q", out.String(), want)
 	}
 }
+
+func TestRedactSecretHoldingAt(t *testing.T) {
+	r := &redactor{}
+	r.add("s@cret")
+	in := "connecting to postgres://u:s@cret@h/db failed"
+	if got, want := r.redact(in), "connecting to postgres://u:****@h/db failed"; got != want {
+		t.Fatalf("redact(%q) = %q, want %q", in, got, want)
+	}
+}

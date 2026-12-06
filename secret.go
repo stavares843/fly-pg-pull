@@ -113,13 +113,14 @@ func (r *redactor) add(s string) {
 }
 
 func (r *redactor) redact(s string) string {
-	for _, re := range secretPatterns {
-		s = re.ReplaceAllString(s, "${1}"+mask+"${2}")
-	}
+	// Known secrets first: a pattern stops at the first @ and would leave the rest of the password.
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for _, sec := range r.secrets {
 		s = strings.ReplaceAll(s, sec, mask)
+	}
+	r.mu.Unlock()
+	for _, re := range secretPatterns {
+		s = re.ReplaceAllString(s, "${1}"+mask+"${2}")
 	}
 	return s
 }
