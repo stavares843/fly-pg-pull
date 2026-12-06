@@ -200,6 +200,9 @@ func TestPullRestoreFailure(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "pg_restore reported errors") {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
+	if got := e.locals(); len(got) != 0 {
+		t.Fatalf("a failed pull left local databases %q", got)
+	}
 	e.checkTunnelClosed(out)
 }
 
@@ -279,5 +282,34 @@ func TestPullDumpFailureBlamesDump(t *testing.T) {
 	code, out := e.run("", "pull", "my-db", "copy", "--url", fakeRemoteURL)
 	if code != 1 || !strings.Contains(out, "fly-pg-pull: pg_dump failed") {
 		t.Fatalf("exit %d, the error should name pg_dump:\n%s", code, out)
+	}
+}
+
+func TestPullForceFailureKeepsExistingDatabase(t *testing.T) {
+	for _, fail := range []string{"FAKEPG_DUMP_FAIL", "FAKEPG_RESTORE_FAIL", "FAKEPG_RESTORE_ABORT"} {
+		t.Run(fail, func(t *testing.T) {
+			e := newFakeEnv(t)
+			e.setLocal("copy", "old rows")
+			t.Setenv(fail, "failed")
+			code, out := e.run("", "pull", "my-db", "copy", "--url", fakeRemoteURL, "--force")
+			if code != 1 || !strings.Contains(out, `local database "copy" is unchanged`) {
+				t.Fatalf("exit %d:\n%s", code, out)
+			}
+			if got := e.locals(); len(got) != 1 || got["copy"] != "old rows" {
+				t.Fatalf("local databases = %q, want only the old copy", got)
+			}
+		})
+	}
+}
+
+func TestPullDropsLeftoverTemporaryDatabase(t *testing.T) {
+	e := newFakeEnv(t)
+	e.setLocal("fly_pg_pull_tmp_copy", "half a copy")
+	code, out := e.run("", "pull", "my-db", "copy", "--url", fakeRemoteURL)
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if got := e.locals(); len(got) != 1 || got["copy"] != "remote rows" {
+		t.Fatalf("local databases = %q", got)
 	}
 }

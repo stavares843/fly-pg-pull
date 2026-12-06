@@ -100,6 +100,7 @@ func TestIntegration(t *testing.T) {
 		e.remoteSQL("postgres", "DROP DATABASE IF EXISTS "+src)
 		e.remoteSQL("postgres", "DROP DATABASE IF EXISTS "+pushed)
 		e.localSQL("postgres", "DROP DATABASE IF EXISTS "+local)
+		e.localSQL("postgres", "DROP DATABASE IF EXISTS fly_pg_pull_tmp_"+local)
 	}
 	cleanup()
 	t.Cleanup(cleanup)
@@ -144,6 +145,9 @@ INSERT INTO events (payload) SELECT 'event ' || g FROM generate_series(1, 1000) 
 		}
 		if got := e.localSQL(local, "SELECT count(*) FROM events"); got != "1000" {
 			t.Fatalf("events = %s", got)
+		}
+		if got := e.localSQL("postgres", "SELECT count(*) FROM pg_database WHERE datname LIKE 'fly\\_pg\\_pull\\_tmp%'"); got != "0" {
+			t.Fatalf("%s temporary databases left behind", got)
 		}
 	})
 

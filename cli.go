@@ -22,7 +22,8 @@ Flags:
   --direct                    no tunnel: connect to --url as given (WireGuard, public IP)
   --to-file <path>            pull: write the custom-format dump to a file instead
   --exclude-table-data <t>    dump the table's schema but not its rows; repeat or use ';'
-  --force                     pull: replace an existing local database or file
+  --force                     pull: replace an existing local database (after the copy
+                              succeeds) or file
                               push: restore over a non-empty remote database
   --confirm <fly-app>         push: confirm without the interactive prompt
   --local-port <n>            local port for the tunnel (default: a free port)

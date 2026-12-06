@@ -143,7 +143,7 @@ func (r *runner) localMajor(ctx context.Context, db string) (int, error) {
 }
 
 func (r *runner) localDBExists(ctx context.Context, db string) (bool, error) {
-	out, err := psql(ctx, r.tools.psql, localConn("postgres"), nil, "SELECT 1 FROM pg_database WHERE datname = "+quoteLiteral(db))
+	out, err := r.localSQL(ctx, "SELECT 1 FROM pg_database WHERE datname = "+quoteLiteral(db))
 	if err != nil {
 		return false, fmt.Errorf("connecting to the local server (database postgres; set PGHOST, PGPORT, PGUSER, PGPASSWORD): %w", err)
 	}
@@ -224,26 +224,44 @@ func (r *runner) pull(ctx context.Context) error {
 		return nil
 	}
 
-	if exists {
-		r.logf("dropping local database %q (--force)", o.localDB)
-		if _, err := psql(ctx, r.tools.psql, localConn("postgres"), nil, "DROP DATABASE "+quoteIdent(o.localDB)); err != nil {
-			return fmt.Errorf("dropping %q: %w", o.localDB, err)
+	// The copy lands in a temporary database so a failed pull leaves an existing one untouched.
+	tmp := "fly_pg_pull_tmp_" + o.localDB
+	if _, err := r.localSQL(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(tmp)); err != nil {
+		return fmt.Errorf("dropping the leftover temporary database %q: %w", tmp, err)
+	}
+	if _, err := r.localSQL(ctx, "CREATE DATABASE "+quoteIdent(tmp)); err != nil {
+		return fmt.Errorf("creating %q: %w", tmp, err)
+	}
+	discard := func(cause error) error {
+		if _, err := r.localSQL(context.Background(), "DROP DATABASE IF EXISTS "+quoteIdent(tmp)); err != nil {
+			r.logf("warning: could not drop the temporary database %q: %v", tmp, err)
 		}
+		if exists {
+			r.logf("local database %q is unchanged", o.localDB)
+		}
+		return cause
 	}
-	if _, err := psql(ctx, r.tools.psql, localConn("postgres"), nil, "CREATE DATABASE "+quoteIdent(o.localDB)); err != nil {
-		return fmt.Errorf("creating %q: %w", o.localDB, err)
-	}
-	r.logf("copying %s into local database %q", rem.display(), o.localDB)
+	r.logf("copying %s into temporary local database %q", rem.display(), tmp)
 	dump := command(ctx, r.tools.pgDump, dumpArgs(conn, o), env, r.log)
-	restore := command(ctx, r.tools.pgRestore, restoreArgs(localConn(o.localDB), o, false), nil, r.log)
+	restore := command(ctx, r.tools.pgRestore, restoreArgs(localConn(tmp), o, false), nil, r.log)
 	if err := pipe(dump, restore); err != nil {
-		if ctx.Err() != nil {
-			r.logf("local database %q is incomplete: drop it, or run again with --force", o.localDB)
+		return discard(err)
+	}
+	if exists {
+		r.logf("replacing local database %q (--force)", o.localDB)
+		if _, err := r.localSQL(ctx, "DROP DATABASE "+quoteIdent(o.localDB)); err != nil {
+			return discard(fmt.Errorf("dropping %q: %w", o.localDB, err))
 		}
-		return err
+	}
+	if _, err := r.localSQL(ctx, "ALTER DATABASE "+quoteIdent(tmp)+" RENAME TO "+quoteIdent(o.localDB)); err != nil {
+		return fmt.Errorf("renaming %q to %q; the copy is in %q: %w", tmp, o.localDB, tmp, err)
 	}
 	r.logf("done: pulled %s into %q", o.app, o.localDB)
 	return nil
+}
+
+func (r *runner) localSQL(ctx context.Context, sql string) (string, error) {
+	return psql(ctx, r.tools.psql, localConn("postgres"), nil, sql)
 }
 
 func (r *runner) push(ctx context.Context) error {

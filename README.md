@@ -105,7 +105,7 @@ fly-pg-pull push myapp_dev my-db --url 'postgres://postgres:PASSWORD@localhost/m
 | `--direct` | No tunnel: connect to `--url` as given (over WireGuard, or a public address). |
 | `--to-file <path>` | `pull` only: write the custom-format dump to a file. Refuses an existing file unless `--force`. |
 | `--exclude-table-data <table>` | Passed to `pg_dump`: the table is created, its rows are not copied. Repeatable; `;` separates several. |
-| `--force` | `pull`: drop and recreate an existing local database. `push`: restore into a non-empty remote database with `pg_restore --clean --if-exists`. |
+| `--force` | `pull`: replace an existing local database once the new copy has restored in full. `push`: restore into a non-empty remote database with `pg_restore --clean --if-exists`. |
 | `--confirm <fly-app>` | `push` only: confirm without the prompt, for scripts. Must match the app exactly. |
 | `--local-port <n>` | Local end of the tunnel. Default: a free port. Refused if the port is already taken. |
 | `--pg-bin <dir>` | Directory holding `pg_dump`, `pg_restore` and `psql`. |
@@ -140,7 +140,10 @@ Only from `--url` or, for `pull`, `DATABASE_URL`. fly-pg-pull never runs
   `postgres://user:...@`, `password=...` or `PGPASSWORD=...`. URL parse errors
   never echo the URL.
 - **pull never writes into an existing database.** Like Heroku, it refuses
-  when the local database exists. `--force` drops and recreates it.
+  when the local database exists. `--force` replaces it, but only after the
+  copy has restored without errors into a temporary database
+  (`fly_pg_pull_tmp_<local-db>`), which is then renamed; if the dump or the
+  restore fails, the temporary database is dropped and the old one is kept.
 - **push only writes into an empty database**, the way Heroku requires one.
   It counts the tables, views and sequences outside the system schemas and
   refuses if there are any, unless `--force`.
@@ -184,7 +187,9 @@ Only from `--url` or, for `pull`, `DATABASE_URL`. fly-pg-pull never runs
   and recreates the objects in the dump; anything else in the remote database
   stays.
 - **pg_restore errors do not stop the restore**, as with Heroku. They are
-  printed, the exit code is 1, and most of the data is usually there.
+  printed and the exit code is 1. On `push` most of the data is usually there;
+  `pull` discards its temporary copy instead, so to keep a partial copy use
+  `--to-file` and run `pg_restore` by hand.
 - **One stream, one job.** The dump is streamed, so `pg_restore --jobs` (which
   needs a file) is not used. For very large databases, `--to-file` then a
   parallel `pg_restore` by hand is faster.
