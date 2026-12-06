@@ -47,7 +47,6 @@ type versions struct {
 	source, target int // target is 0 when the dump goes to a file
 }
 
-// checkVersions returns problems that stop the copy and warnings worth printing.
 func checkVersions(v versions) (problems, warnings []string) {
 	if v.dump < v.source {
 		problems = append(problems, fmt.Sprintf(

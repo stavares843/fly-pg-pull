@@ -82,7 +82,7 @@ func roundTrip(t *testing.T, port int) {
 func waitPortFree(t *testing.T, port int) {
 	t.Helper()
 	for i := 0; i < 50; i++ {
-		if portFree(port) {
+		if _, err := probePort(port); err == nil {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -107,7 +107,7 @@ func TestTunnelForwardsAndStops(t *testing.T) {
 	for _, mpg := range []bool{false, true} {
 		t.Run(fmt.Sprintf("mpg=%v", mpg), func(t *testing.T) {
 			t.Setenv("FAKE_FLY_TARGET", echoServer(t))
-			port, err := freePort()
+			port, err := probePort(0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,7 @@ func TestTunnelForwardsAndStops(t *testing.T) {
 
 func TestTunnelFlyFails(t *testing.T) {
 	t.Setenv("FAKE_FLY_FAIL", "Could not find App \"my-db\"")
-	port, _ := freePort()
+	port, _ := probePort(0)
 	_, err := startTunnel(context.Background(), fakeFly(), tunnelArgs(options{app: "my-db"}, port), port, 10*time.Second)
 	if err == nil || !strings.Contains(err.Error(), "Could not find App") {
 		t.Fatalf("expected fly's own message in the error, got %v", err)
@@ -136,7 +136,7 @@ func TestTunnelFlyFails(t *testing.T) {
 }
 
 func TestTunnelMissingBinary(t *testing.T) {
-	port, _ := freePort()
+	port, _ := probePort(0)
 	_, err := startTunnel(context.Background(), filepath.Join(t.TempDir(), "nope"), []string{"proxy"}, port, time.Second)
 	if err == nil {
 		t.Fatal("expected an error for a missing fly binary")
@@ -159,7 +159,7 @@ func TestTunnelPortInUse(t *testing.T) {
 
 func TestTunnelTimeoutStopsFly(t *testing.T) {
 	t.Setenv("FAKE_FLY_HANG", "1")
-	port, _ := freePort()
+	port, _ := probePort(0)
 	start := time.Now()
 	_, err := startTunnel(context.Background(), fakeFly(), tunnelArgs(options{app: "my-db"}, port), port, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "did not open") {
@@ -172,7 +172,7 @@ func TestTunnelTimeoutStopsFly(t *testing.T) {
 
 func TestTunnelCancel(t *testing.T) {
 	t.Setenv("FAKE_FLY_HANG", "1")
-	port, _ := freePort()
+	port, _ := probePort(0)
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(300*time.Millisecond, cancel)
 	_, err := startTunnel(ctx, fakeFly(), tunnelArgs(options{app: "my-db"}, port), port, 30*time.Second)

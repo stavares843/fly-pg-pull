@@ -93,7 +93,6 @@ func (r *runner) remote() (remote, error) {
 	return rem, nil
 }
 
-// connect opens the tunnel and returns the URL to reach the remote server through it.
 func (r *runner) connect(ctx context.Context, rem remote) (string, func(), error) {
 	if r.opts.direct {
 		return rem.conn(), func() {}, nil
@@ -101,7 +100,7 @@ func (r *runner) connect(ctx context.Context, rem remote) (string, func(), error
 	port := r.opts.localPort
 	if port == 0 {
 		var err error
-		if port, err = freePort(); err != nil {
+		if port, err = probePort(0); err != nil {
 			return "", nil, err
 		}
 	}
@@ -151,7 +150,7 @@ func (r *runner) localDBExists(ctx context.Context, db string) (bool, error) {
 	return out == "1", nil
 }
 
-func (r *runner) checkVersions(ctx context.Context, source, target int) error {
+func (r *runner) checkToolVersions(ctx context.Context, source, target int) error {
 	dump, err := toolMajor(ctx, r.tools.pgDump)
 	if err != nil {
 		return err
@@ -211,7 +210,7 @@ func (r *runner) pull(ctx context.Context) error {
 		}
 	}
 	r.logf("remote server: PostgreSQL %s", majorString(source))
-	if err := r.checkVersions(ctx, source, target); err != nil {
+	if err := r.checkToolVersions(ctx, source, target); err != nil {
 		return err
 	}
 
@@ -278,7 +277,7 @@ func (r *runner) push(ctx context.Context) error {
 		return err
 	}
 	r.logf("remote server: PostgreSQL %s", majorString(target))
-	if err := r.checkVersions(ctx, source, target); err != nil {
+	if err := r.checkToolVersions(ctx, source, target); err != nil {
 		return err
 	}
 	out, err := psql(ctx, r.tools.psql, conn, env, countRelationsSQL)

@@ -54,7 +54,6 @@ func parseRemoteURL(raw string) (remote, error) {
 // conn is the URL to hand to libpq, without the password (that goes in PGPASSWORD).
 func (r remote) conn() string { return r.u.String() }
 
-// via points the URL at the tunnel's local end.
 func (r remote) via(host string, port int) string {
 	u := r.u
 	u.Host = net.JoinHostPort(host, strconv.Itoa(port))
@@ -70,7 +69,6 @@ func (r remote) user() string {
 
 func (r remote) dbname() string { return strings.TrimPrefix(r.u.Path, "/") }
 
-// display is the URL as it may be printed.
 func (r remote) display() string {
 	u := r.u
 	u.RawQuery = ""

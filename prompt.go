@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// confirmTarget asks for the app name to be typed back, or checks --confirm.
 func confirmTarget(in io.Reader, out io.Writer, want, given string, interactive bool) error {
 	if given != "" {
 		if given != want {

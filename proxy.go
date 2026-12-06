@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-func freePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+// probePort binds the local port and releases it; port 0 picks a free one.
+func probePort(port int) (int, error) {
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		return 0, err
 	}
@@ -22,16 +23,6 @@ func freePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-func portFree(port int) bool {
-	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		return false
-	}
-	_ = l.Close()
-	return true
-}
-
-// tunnelArgs builds the fly command line: `fly proxy` for Fly Postgres apps, `fly mpg proxy` for Managed Postgres.
 func tunnelArgs(o options, port int) []string {
 	p := strconv.Itoa(port)
 	if o.mpg {
@@ -51,7 +42,7 @@ type tunnel struct {
 
 // startTunnel runs fly and returns once the local port accepts connections.
 func startTunnel(ctx context.Context, fly string, args []string, port int, timeout time.Duration) (*tunnel, error) {
-	if !portFree(port) {
+	if _, err := probePort(port); err != nil {
 		return nil, fmt.Errorf("local port %d is already in use; pick another with --local-port", port)
 	}
 	cmd := exec.Command(fly, args...)
@@ -133,7 +124,6 @@ func (t *tunnel) stop() {
 	})
 }
 
-// tailBuffer keeps the last max bytes written to it.
 type tailBuffer struct {
 	mu  sync.Mutex
 	max int
