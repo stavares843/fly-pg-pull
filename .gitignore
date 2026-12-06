@@ -1,3 +1,4 @@
 /dist/
 /fly-pg-pull
 /fly-pg-pull.exe
+!go.mod
