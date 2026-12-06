@@ -19,19 +19,37 @@ var fakeFlyDir string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "fakefly")
+	if err == nil {
+		err = buildFakes(dir)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	out, err := exec.Command("go", "build", "-o", filepath.Join(dir, exeName("fly")), "./internal/fakefly").CombinedOutput()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "building the fake fly: %v\n%s", err, out)
 		os.Exit(1)
 	}
 	fakeFlyDir = dir
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// buildFakes puts the fake fly in dir and the fake pg_dump, pg_restore and psql in dir/pg.
+func buildFakes(dir string) error {
+	pgDump := filepath.Join(dir, "pg", exeName("pg_dump"))
+	for pkg, bin := range map[string]string{"./internal/fakefly": filepath.Join(dir, exeName("fly")), "./internal/fakepg": pgDump} {
+		if out, err := exec.Command("go", "build", "-o", bin, pkg).CombinedOutput(); err != nil {
+			return fmt.Errorf("building %s: %v\n%s", pkg, err, out)
+		}
+	}
+	data, err := os.ReadFile(pgDump)
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"pg_restore", "psql"} {
+		if err := os.WriteFile(filepath.Join(dir, "pg", exeName(name)), data, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func exeName(name string) string {
@@ -116,7 +134,12 @@ func TestTunnelForwardsAndStops(t *testing.T) {
 				t.Fatal(err)
 			}
 			roundTrip(t, port)
+			start := time.Now()
 			tun.stop()
+			// fly mpg proxy ignores stdin, so only the interrupt stops it before the kill after 3s.
+			if d := time.Since(start); d > 2*time.Second {
+				t.Fatalf("stop took %s: fly was not interrupted", d)
+			}
 			if tun.running() {
 				t.Fatal("fly still running after stop")
 			}
