@@ -263,3 +263,21 @@ func TestPushRestoreFailure(t *testing.T) {
 	}
 	e.checkTunnelClosed(out)
 }
+
+func TestPullRestoreAbortBlamesRestore(t *testing.T) {
+	e := newFakeEnv(t)
+	t.Setenv("FAKEPG_RESTORE_ABORT", "could not connect to database")
+	code, out := e.run("", "pull", "my-db", "copy", "--url", fakeRemoteURL)
+	if code != 1 || !strings.Contains(out, "fly-pg-pull: pg_restore reported errors") || strings.Contains(out, "pg_dump failed") {
+		t.Fatalf("exit %d, the error should name pg_restore:\n%s", code, out)
+	}
+}
+
+func TestPullDumpFailureBlamesDump(t *testing.T) {
+	e := newFakeEnv(t)
+	t.Setenv("FAKEPG_DUMP_FAIL", "connection to server lost")
+	code, out := e.run("", "pull", "my-db", "copy", "--url", fakeRemoteURL)
+	if code != 1 || !strings.Contains(out, "fly-pg-pull: pg_dump failed") {
+		t.Fatalf("exit %d, the error should name pg_dump:\n%s", code, out)
+	}
+}

@@ -99,33 +99,37 @@ WHERE c.relkind IN ('r','p','v','m','S','f')
 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'`
 
-// pipe streams dump's stdout into restore's stdin and reports which side failed.
+// pipe copies the dump into the restore itself, to tell which side stopped first when both fail.
 func pipe(dump, restore *exec.Cmd) error {
-	pr, pw, err := os.Pipe()
+	in, err := restore.StdinPipe()
 	if err != nil {
 		return err
 	}
-	dump.Stdout, restore.Stdin = pw, pr
+	out, err := dump.StdoutPipe()
+	if err != nil {
+		return err
+	}
 	if err := restore.Start(); err != nil {
-		_ = pr.Close()
-		_ = pw.Close()
 		return fmt.Errorf("starting pg_restore: %w", err)
 	}
 	if err := dump.Start(); err != nil {
-		_ = pw.Close()
-		_ = pr.Close()
+		_ = in.Close()
 		_ = restore.Wait()
 		return fmt.Errorf("starting pg_dump: %w", err)
 	}
-	_ = pw.Close()
-	_ = pr.Close()
+	// Reading a pipe ends in EOF, so an error here means pg_restore stopped reading.
+	_, werr := io.Copy(in, out)
+	_ = in.Close()
+	_ = out.Close()
 	derr := dump.Wait()
 	rerr := restore.Wait()
 	switch {
+	case rerr != nil && (werr != nil || derr == nil):
+		return fmt.Errorf("pg_restore reported errors (%v); see its messages above. Most of the data is usually restored, so check what is missing", rerr)
 	case derr != nil:
 		return fmt.Errorf("pg_dump failed (%v); see its messages above", derr)
-	case rerr != nil:
-		return fmt.Errorf("pg_restore reported errors (%v); see its messages above. Most of the data is usually restored, so check what is missing", rerr)
+	case werr != nil:
+		return fmt.Errorf("pg_restore stopped reading the dump: %w", werr)
 	}
 	return nil
 }
