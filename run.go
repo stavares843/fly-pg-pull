@@ -302,7 +302,10 @@ func (r *runner) push(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("inspecting the remote database: %w", err)
 	}
-	n, _ := strconv.Atoi(out)
+	n, err := strconv.Atoi(out)
+	if err != nil {
+		return fmt.Errorf("could not read the remote database's table count from %q; nothing was written", out)
+	}
 	if n > 0 && !o.force {
 		return fmt.Errorf("the remote database %q is not empty (%d tables, views or sequences). push only writes into an empty database; "+
 			"pass --force to restore over it with pg_restore --clean --if-exists, which drops and recreates every object in the dump", rem.dbname(), n)

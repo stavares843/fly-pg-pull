@@ -313,3 +313,16 @@ func TestPullDropsLeftoverTemporaryDatabase(t *testing.T) {
 		t.Fatalf("local databases = %q", got)
 	}
 }
+
+func TestPushRefusesUnreadableTableCount(t *testing.T) {
+	e := newFakeEnv(t)
+	e.setLocal("copy", "local rows")
+	t.Setenv("FAKEPG_RELATIONS", "not a number")
+	code, out := e.run("", "push", "copy", "my-db", "--url", fakeRemoteURL, "--confirm", "my-db")
+	if code != 1 || !strings.Contains(out, "table count") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if len(e.called("pg_restore")) != 0 {
+		t.Fatal("pg_restore ran although the table count was unreadable")
+	}
+}
